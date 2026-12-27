@@ -1,0 +1,336 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default-deny everything unless explicitly allowed
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    function isValidPackageName(pkg) {
+      return pkg is string && pkg.size() >= 3 && pkg.size() <= 150 &&
+        pkg.matches('^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$');
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'plan', 'buildsUsed', 'storageBytesUsed', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL', 'plan', 'buildsUsed', 'storageBytesUsed', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+        data.plan in ['free', 'pro'] &&
+        data.buildsUsed is int && data.buildsUsed >= 0 && data.buildsUsed <= 1000000 &&
+        data.storageBytesUsed is int && data.storageBytesUsed >= 0 && data.storageBytesUsed <= 100000000000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data, projectId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'framework', 'packageName', 'appName',
+          'versionName', 'versionCode', 'minSdk', 'targetSdk', 'orientation',
+          'buildType', 'outputFormat', 'splashColor', 'sourceType',
+          'fileCount', 'totalSizeBytes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'framework', 'packageName', 'appName',
+          'versionName', 'versionCode', 'minSdk', 'targetSdk', 'orientation',
+          'buildType', 'outputFormat', 'splashColor', 'sourceType',
+          'githubRepoUrl', 'fileCount', 'totalSizeBytes',
+          'detectedEntry', 'detectedGradleVersion', 'detectedAgpVersion',
+          'signingKeyId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == projectId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.framework in ['kotlin', 'java', 'flutter', 'react-native', 'capacitor', 'ionic', 'gradle'] &&
+        isValidPackageName(data.packageName) &&
+        data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 80 &&
+        data.versionName is string && data.versionName.size() >= 1 && data.versionName.size() <= 32 &&
+        data.versionCode is int && data.versionCode >= 1 && data.versionCode <= 2147483647 &&
+        data.minSdk is int && data.minSdk >= 21 && data.minSdk <= 36 &&
+        data.targetSdk is int && data.targetSdk >= data.minSdk && data.targetSdk <= 36 &&
+        data.orientation in ['unspecified', 'portrait', 'landscape'] &&
+        data.buildType in ['debug', 'release'] &&
+        data.outputFormat in ['apk', 'aab'] &&
+        data.splashColor is string && data.splashColor.size() == 7 && data.splashColor.matches('^#[0-9a-fA-F]{6}$') &&
+        data.sourceType in ['template', 'zip', 'github', 'files'] &&
+        (!('githubRepoUrl' in data) || (data.githubRepoUrl is string && data.githubRepoUrl.size() <= 300)) &&
+        data.fileCount is int && data.fileCount >= 0 && data.fileCount <= 5000 &&
+        data.totalSizeBytes is int && data.totalSizeBytes >= 0 && data.totalSizeBytes <= 200000000 &&
+        (!('detectedEntry' in data) || (data.detectedEntry is string && data.detectedEntry.size() <= 200)) &&
+        (!('detectedGradleVersion' in data) || (data.detectedGradleVersion is string && data.detectedGradleVersion.size() <= 40)) &&
+        (!('detectedAgpVersion' in data) || (data.detectedAgpVersion is string && data.detectedAgpVersion.size() <= 40)) &&
+        (!('signingKeyId' in data) || (data.signingKeyId is string && data.signingKeyId.size() <= 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProjectFile(data, projectId, fileId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'projectId', 'path', 'language', 'content', 'sizeBytes', 'isBinary', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'projectId', 'path', 'language', 'content', 'sizeBytes', 'isBinary', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == fileId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.projectId) &&
+        data.projectId == projectId &&
+        data.path is string && data.path.size() >= 1 && data.path.size() <= 300 &&
+        !data.path.matches('.*\\.\\..*') &&
+        data.language is string && data.language.size() >= 1 && data.language.size() <= 32 &&
+        data.content is string && data.content.size() <= 250000 &&
+        data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 250000 &&
+        data.isBinary is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBuild(data, buildId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'projectId', 'projectName', 'packageName',
+          'versionName', 'versionCode', 'framework', 'outputFormat', 'buildType',
+          'status', 'stage', 'durationMs', 'artifactSizeBytes', 'artifactName',
+          'artifactKind', 'artifactAvailable', 'workerMode', 'errorCount',
+          'warningCount', 'logPreview', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'projectId', 'projectName', 'packageName',
+          'versionName', 'versionCode', 'framework', 'outputFormat', 'buildType',
+          'status', 'stage', 'durationMs', 'artifactSizeBytes', 'artifactName',
+          'artifactKind', 'artifactAvailable', 'workerMode', 'errorSummary',
+          'errorCount', 'warningCount', 'logPreview', 'signingKeyLabel',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == buildId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.projectId) &&
+        data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 80 &&
+        isValidPackageName(data.packageName) &&
+        data.versionName is string && data.versionName.size() >= 1 && data.versionName.size() <= 32 &&
+        data.versionCode is int && data.versionCode >= 1 && data.versionCode <= 2147483647 &&
+        data.framework in ['kotlin', 'java', 'flutter', 'react-native', 'capacitor', 'ionic', 'gradle'] &&
+        data.outputFormat in ['apk', 'aab'] &&
+        data.buildType in ['debug', 'release'] &&
+        data.status in ['queued', 'preparing', 'installing', 'compiling', 'packaging', 'signing', 'completed', 'validation_ready', 'failed'] &&
+        data.stage is string && data.stage.size() <= 80 &&
+        data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 3600000 &&
+        data.artifactSizeBytes is int && data.artifactSizeBytes >= 0 && data.artifactSizeBytes <= 500000000 &&
+        data.artifactName is string && data.artifactName.size() <= 180 &&
+        data.artifactKind in ['apk', 'aab', 'build_bundle', 'none'] &&
+        data.artifactAvailable is bool &&
+        data.workerMode in ['remote_worker', 'validation_only'] &&
+        (!('errorSummary' in data) || (data.errorSummary is string && data.errorSummary.size() <= 500)) &&
+        data.errorCount is int && data.errorCount >= 0 && data.errorCount <= 10000 &&
+        data.warningCount is int && data.warningCount >= 0 && data.warningCount <= 10000 &&
+        data.logPreview is string && data.logPreview.size() <= 20000 &&
+        (!('signingKeyLabel' in data) || (data.signingKeyLabel is string && data.signingKeyLabel.size() <= 100)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSigningKey(data, keyId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'label', 'alias', 'algorithm', 'keySize',
+          'validityYears', 'subjectCN', 'fingerprintSha256', 'origin',
+          'hasKeystoreFile', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'label', 'alias', 'algorithm', 'keySize',
+          'validityYears', 'subjectCN', 'subjectO', 'subjectC',
+          'fingerprintSha256', 'origin', 'hasKeystoreFile', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == keyId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
+        data.alias is string && data.alias.size() >= 1 && data.alias.size() <= 64 && data.alias.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.algorithm in ['RSA', 'EC'] &&
+        data.keySize is int && data.keySize in [256, 384, 2048, 3072, 4096] &&
+        data.validityYears is int && data.validityYears >= 1 && data.validityYears <= 50 &&
+        data.subjectCN is string && data.subjectCN.size() >= 1 && data.subjectCN.size() <= 120 &&
+        (!('subjectO' in data) || (data.subjectO is string && data.subjectO.size() <= 120)) &&
+        (!('subjectC' in data) || (data.subjectC is string && data.subjectC.size() <= 2)) &&
+        data.fingerprintSha256 is string && data.fingerprintSha256.size() >= 16 && data.fingerprintSha256.size() <= 96 &&
+        data.origin in ['generated_spec', 'uploaded_metadata'] &&
+        data.hasKeystoreFile is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isParentProjectOwner(projectId) {
+      return isValidId(projectId) &&
+        exists(/databases/$(database)/documents/projects/$(projectId)) &&
+        get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid;
+    }
+
+    // --- Collection Rules ---
+
+    // Private User Profiles (PII isolated strictly to owner)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().email == request.auth.token.email &&
+        incoming().plan == 'free' &&
+        incoming().buildsUsed == 0 &&
+        incoming().storageBytesUsed == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().plan == existing().plan &&
+        incoming().buildsUsed >= existing().buildsUsed &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'buildsUsed', 'storageBytesUsed', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Android Projects
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerified() &&
+        isValidId(projectId) &&
+        isValidProject(incoming(), projectId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(projectId) &&
+        isOwner(existing().ownerId) &&
+        isValidProject(incoming(), projectId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'framework', 'packageName', 'appName', 'versionName', 'versionCode',
+          'minSdk', 'targetSdk', 'orientation', 'buildType', 'outputFormat',
+          'splashColor', 'fileCount', 'totalSizeBytes', 'detectedEntry',
+          'detectedGradleVersion', 'detectedAgpVersion', 'signingKeyId', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(projectId) && isOwner(existing().ownerId);
+
+      // Source Code Files Subcollection (Master Gate checks parent project ownership)
+      match /files/{fileId} {
+        allow get: if isValidId(projectId) && isValidId(fileId) && isSignedIn() && isParentProjectOwner(projectId);
+        allow list: if isSignedIn() && existing().ownerId == request.auth.uid && isParentProjectOwner(projectId);
+        allow create: if isVerified() &&
+          isValidId(projectId) &&
+          isValidId(fileId) &&
+          isValidProjectFile(incoming(), projectId, fileId) &&
+          incoming().updatedAt == request.time &&
+          isParentProjectOwner(projectId);
+        allow update: if isVerified() &&
+          isValidId(projectId) &&
+          isValidId(fileId) &&
+          isOwner(existing().ownerId) &&
+          isValidProjectFile(incoming(), projectId, fileId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().projectId == existing().projectId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['path', 'language', 'content', 'sizeBytes', 'isBinary', 'updatedAt']) &&
+          isParentProjectOwner(projectId);
+        allow delete: if isVerified() && isValidId(projectId) && isValidId(fileId) && isOwner(existing().ownerId) && isParentProjectOwner(projectId);
+      }
+    }
+
+    // Build History & Jobs (with Terminal State Locking)
+    match /builds/{buildId} {
+      allow get: if isValidId(buildId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerified() &&
+        isValidId(buildId) &&
+        isValidBuild(incoming(), buildId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isParentProjectOwner(incoming().projectId);
+      allow update: if isVerified() &&
+        isValidId(buildId) &&
+        isOwner(existing().ownerId) &&
+        !(existing().status in ['completed', 'validation_ready', 'failed']) &&
+        isValidBuild(incoming(), buildId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().projectId == existing().projectId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'stage', 'durationMs', 'artifactSizeBytes', 'artifactName',
+          'artifactKind', 'artifactAvailable', 'workerMode', 'errorSummary',
+          'errorCount', 'warningCount', 'logPreview', 'signingKeyLabel', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(buildId) && isOwner(existing().ownerId);
+    }
+
+    // Signing Key Metadata (no passwords or private keys ever allowed)
+    match /signingKeys/{keyId} {
+      allow get: if isValidId(keyId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerified() &&
+        isValidId(keyId) &&
+        isValidSigningKey(incoming(), keyId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(keyId) &&
+        isOwner(existing().ownerId) &&
+        isValidSigningKey(incoming(), keyId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'label', 'subjectCN', 'subjectO', 'subjectC', 'hasKeystoreFile', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(keyId) && isOwner(existing().ownerId);
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "DROIDFORGE",
+  "description": "Build Android Apps. No SDK Required. Cloud-based Android development workspace, code editor, project analyzer, and APK/AAB build orchestration platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
